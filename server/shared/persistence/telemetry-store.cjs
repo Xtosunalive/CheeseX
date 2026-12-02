@@ -42,6 +42,10 @@ const TRACE_KINDS = {
   SCHEMA_GRAPH_REFRESH: "schema-graph-refresh",
   // WP-097（PR-234）：图谱抽取质量 eval 评分摘要——测量仪痕迹（只测不拦），readers=eval 报告
   GRAPH_EVAL: "graph-eval-run",
+  // WP-206 待修项清账（2026-11-26）：仓内 TheSchema 写留痕——repo 直写此前只留 stderr 行＋git 未提交态，
+  // 对通知/查询面不可见（测试残渣两波实证）。payload.territory 记落点属主：main=真表 data/theschema／
+  // pinned=THESCHEMA_DIR 钉扎领地／fallback=THESCHEMA_REPO_FALLBACK_DIR 注入口。readers=listTraces/审计对账。
+  SCHEMA_REPO_WRITE: "schema-repo-write",
 };
 
 function createTelemetryStore(db) {

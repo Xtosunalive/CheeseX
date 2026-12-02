@@ -186,3 +186,60 @@ test("WP-203 生产分支保持：无 NODE_TEST_CONTEXT 的子进程写真仓唯
   assert.match(out, /written/);
   assert.equal(fs.readFileSync(probe, "utf8"), "schema_version: 1\n", "生产形态写成功");
 });
+
+// ── WP-206 待修项清账：仓内 TheSchema 写接入遥测留痕（schema-repo-write）──
+const { TRACE_KINDS, getTelemetryStore } = require("../persistence/telemetry-store.cjs");
+
+test("遥测留痕：钉扎领地写 → schema-repo-write 痕迹（territory=pinned，载荷含 path/bytes/revision/summary）", function (t) {
+  const dir = pinnedTerritory(t);
+  const target = path.join(dir, "versions.yaml");
+  const content = "schema_version: 1\n";
+  replaceTheSchemaFile(target, content, { summary: "遥测留痕断言" });
+  const trace = getTelemetryStore("repo-schema-io").latestTrace(TRACE_KINDS.SCHEMA_REPO_WRITE);
+  assert.ok(trace, "落盘成功即应有 schema-repo-write 痕迹");
+  const moduleRoot = path.resolve(REPO_SCHEMA_ROOT, "..", ".."); // 与 repo-schema-io 内部 ROOT 同一推导，规避 /tmp realpath 别名差层
+  const expectedPath = path.relative(moduleRoot, target).split(path.sep).join("/");
+  assert.equal(trace.payload.path, expectedPath);
+  assert.equal(trace.payload.territory, "pinned");
+  assert.equal(trace.payload.bytes, Buffer.byteLength(content, "utf8"));
+  assert.match(trace.payload.revision, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(trace.payload.summary, "遥测留痕断言");
+});
+
+test("遥测留痕：THESCHEMA_REPO_FALLBACK_DIR 注入口写 → territory=fallback；silent 只静默 stderr 行痕迹照记", function (t) {
+  const previous = { dir: process.env.THESCHEMA_DIR, fb: process.env.THESCHEMA_REPO_FALLBACK_DIR };
+  delete process.env.THESCHEMA_DIR;
+  const base = tmpDir("throat-fallback-");
+  process.env.THESCHEMA_REPO_FALLBACK_DIR = path.join(base, "TheSchema");
+  t.after(() => {
+    if (previous.dir === undefined) delete process.env.THESCHEMA_DIR;
+    else process.env.THESCHEMA_DIR = previous.dir;
+    if (previous.fb === undefined) delete process.env.THESCHEMA_REPO_FALLBACK_DIR;
+    else process.env.THESCHEMA_REPO_FALLBACK_DIR = previous.fb;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  const target = path.join(path.resolve(process.env.THESCHEMA_REPO_FALLBACK_DIR), "enums.yaml");
+  fs.mkdirSync(path.dirname(target), { recursive: true }); // repoWrite 不建父目录（建目录是咽喉层 prepareDirectory 职责）
+  repoWrite(target, "modules: {}\n", { silent: true }); // silent：stderr 行静默，遥测照记（审计面不受静默影响）
+  const trace = getTelemetryStore("repo-schema-io").latestTrace(TRACE_KINDS.SCHEMA_REPO_WRITE);
+  assert.ok(trace, "silent 写也应有痕迹");
+  assert.equal(trace.payload.territory, "fallback");
+  assert.equal(trace.payload.path.endsWith("TheSchema/enums.yaml"), true);
+});
+
+test("遥测留痕：拒写路径零痕迹（fail-open 只覆盖成功写，目的执法照旧在写前拒）", function (t) {
+  const before = getTelemetryStore("repo-schema-io").listTraces(TRACE_KINDS.SCHEMA_REPO_WRITE).length;
+  const previous = process.env.THESCHEMA_DIR;
+  delete process.env.THESCHEMA_DIR;
+  const vault = tmpDir("throat-trace-reject-");
+  t.after(() => {
+    if (previous !== undefined) process.env.THESCHEMA_DIR = previous;
+    fs.rmSync(vault, { recursive: true, force: true });
+  });
+  assert.throws(
+    () => writeTheSchemaFile(path.join(vault, "知识库", "TheSchema", "enums.yaml"), LEDGER, { expectedContentHash: ABSENT_REVISION, summary: "拒写不得留痕" }),
+    (error) => error.code === "REPO_SCHEMA_DESTINATION",
+  );
+  const after = getTelemetryStore("repo-schema-io").listTraces(TRACE_KINDS.SCHEMA_REPO_WRITE).length;
+  assert.equal(after, before, "拒写零痕迹");
+});

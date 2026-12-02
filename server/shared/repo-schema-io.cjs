@@ -45,20 +45,36 @@ function assertRepoSchemaDestination(absPath) {
     throw err;
   }
   const fallback = fallbackRaw ? fallbackRaw + path.sep : null;
-  const allowed =
-    resolved.startsWith(ALLOWED_PREFIX) ||
-    (pinned && resolved.startsWith(pinned)) ||
-    (fallback && resolved.startsWith(fallback));
-  if (!allowed) {
-    const err = new Error(`repo-schema-io 目的地执法：${absPath} 不在 data/theschema/ 内——仓内 schema 通道只写 TheSchema 主源（越界写须走对应通道）`);
-    err.code = "REPO_SCHEMA_DESTINATION";
-    throw err;
+  if (resolved.startsWith(ALLOWED_PREFIX)) return "main";
+  if (pinned && resolved.startsWith(pinned)) return "pinned";
+  if (fallback && resolved.startsWith(fallback)) return "fallback";
+  const err = new Error(`repo-schema-io 目的地执法：${absPath} 不在 data/theschema/ 内——仓内 schema 通道只写 TheSchema 主源（越界写须走对应通道）`);
+  err.code = "REPO_SCHEMA_DESTINATION";
+  throw err;
+}
+
+/** WP-206 待修项清账（2026-11-26）：仓内 TheSchema 写接入 ④类遥测留痕——此前 repo 直写只留 stderr 行与
+ *  git 未提交态，对通知/查询面不可见（测试残渣两波实证）。territory 记落点属主（assertRepoSchemaDestination
+ *  返回值），让「谁写进了真表」在 telemetry 可直查。遥测 fail-open：任何失败仅 stderr warn，不阻断主写。 */
+function recordRepoSchemaTrace(absPath, content, territory, options = {}) {
+  try {
+    const { getTelemetryStore, TRACE_KINDS } = require("./persistence/telemetry-store.cjs");
+    getTelemetryStore("repo-schema-io").recordTrace(TRACE_KINDS.SCHEMA_REPO_WRITE, {
+      path: path.relative(ROOT, absPath).split(path.sep).join("/"),
+      bytes: Buffer.byteLength(content, "utf8"),
+      revision: "sha256:" + require("node:crypto").createHash("sha256").update(content).digest("hex"),
+      territory,
+      summary: options.summary || "",
+    });
+  } catch (e) {
+    console.error(JSON.stringify({ level: "warn", subsystem: "repo-schema-io", event: "repo-schema-trace-failed", error: String((e && e.message) || e).slice(0, 120) })); // stderr——遥测缺席不阻断主写
   }
 }
 
-/** 原子写（tmp+rename）。options.ledgerMeta 仅入日志（无 vault 台账语义）。 */
+/** 原子写（tmp+rename）。options.ledgerMeta 仅入日志（无 vault 台账语义）。落盘成功即记一笔
+ *  schema-repo-write 遥测痕迹（WP-206 待修项；silent 只静默 stderr 行，痕迹照记——审计面不受静默影响）。 */
 function repoWrite(absPath, content, options = {}) {
-  assertRepoSchemaDestination(absPath);
+  const territory = assertRepoSchemaDestination(absPath);
   const tmp = absPath + `.repo-io-${process.pid}-${Date.now()}.tmp`;
   fs.writeFileSync(tmp, content, "utf8"); // eslint-disable-line no-restricted-syntax -- 仓内数据通道本体（tmp+rename 原子写；非 vault 面）
   try {
@@ -67,6 +83,7 @@ function repoWrite(absPath, content, options = {}) {
     try { fs.unlinkSync(tmp); } catch { /* 清理尽力而为（红队 P3-6：rename 失败不留残 tmp） */ }
     throw e;
   }
+  recordRepoSchemaTrace(absPath, content, territory, options);
   if (!options.silent) {
     console.error(JSON.stringify({ level: "info", subsystem: "repo-schema-io", event: "repo-schema-written", path: path.relative(ROOT, absPath), summary: options.summary || "" })); // stderr——stdout 留给结果 JSON
   }
