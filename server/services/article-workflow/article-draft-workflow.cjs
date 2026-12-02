@@ -32,7 +32,7 @@ function createArticleDraftWorkflow({ vaultPath, logger, workflowError, ensureUp
     return candidate;
   }
 
-  function resolveDraftPath(filePath) {
+  function resolveDraftPath(filePath, action = "promote") {
     if (typeof filePath !== "string" || !filePath.trim()) throw workflowError("VALIDATION_ERROR", "filePath 不能为空");
     const normalized = filePath.replace(/\\/g, "/");
     if (!articleLifecycle.isUnderDraft(normalized) || !normalized.endsWith(".md")) throw workflowError("INVALID_DRAFT_PATH", "仅允许 raw/drafts/ 下的 .md 文件");
@@ -42,7 +42,7 @@ function createArticleDraftWorkflow({ vaultPath, logger, workflowError, ensureUp
     if (!fs.existsSync(absolute)) throw workflowError("DRAFT_NOT_FOUND", "草稿文件不存在", 404);
     // WP-066（SPEC-059 T1）＋WP-069 S4：存在但状态≠边起点 → 409 状态错误；expected 经
     // requiredFrom("promote") 由 transitions 边表单源给出（调用点不再写起点字面量）
-    articleLifecycle.assertTransitionState(normalized, lifecycleTransitions.requiredFrom("promote"));
+    articleLifecycle.assertTransitionState(normalized, lifecycleTransitions.requiredFrom(action));
     return absolute;
   }
 
@@ -228,7 +228,32 @@ function createArticleDraftWorkflow({ vaultPath, logger, workflowError, ensureUp
 
   // PR-327 加固批·生命周期端点（Master 2026-11-17 裁「archive 独立端点」）：归档随迁语义的独立暴露——
   // 原文转内容寻址归档（幂等：已归档即回现有路径），供生命周期 archive 动作委托（不造第二语义）。
-  return { validateDraft, promoteDraft, archiveDraftSource };
+  function archiveDraft(filePath) {
+    const absolute = resolveDraftPath(filePath, "archive");
+    const current = fs.readFileSync(absolute);
+    const archive = archiveDraftSource(relativeVaultPath(absolute));
+    const archived = fs.readFileSync(path.join(vaultPath, archive.archivePath));
+    if (!current.equals(archived)) {
+      throw workflowError("SOURCE_ARCHIVE_MISMATCH", "原始归档与当前草稿不同，已保留当前草稿", 409);
+    }
+    fs.unlinkSync(absolute);
+    return { ...archive, removed: true };
+  }
+
+  function assertLifecycleDraftIdentity(filePath, action, articleId, taskPath) {
+    const absolute = resolveDraftPath(filePath, action);
+    const realRoot = fs.realpathSync(articleLifecycle.draftsDir(vaultPath));
+    if (!fs.realpathSync(absolute).startsWith(realRoot + path.sep)) {
+      throw workflowError("DRAFT_PATH_ESCAPE", "草稿路径越界");
+    }
+    const relative = relativeVaultPath(absolute);
+    if (articleId === relative || taskPath === relative) return relative;
+    const record = loadDocument(fs.readFileSync(absolute, "utf8"), absolute);
+    if (articleId === record.frontmatter[DK.ARTICLE.articleId]) return relative;
+    throw workflowError("INVALID_DRAFT_PATH", "路由中的文章标识与草稿不一致");
+  }
+
+  return { validateDraft, promoteDraft, archiveDraft, assertLifecycleDraftIdentity };
 }
 
 module.exports = { createArticleDraftWorkflow };

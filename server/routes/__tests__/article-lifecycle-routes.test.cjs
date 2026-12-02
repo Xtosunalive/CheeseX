@@ -12,18 +12,26 @@ const os = require("node:os");
 const path = require("node:path");
 const lifecycleRoutes = require("../article-lifecycle-routes.cjs");
 const { createRouteHarness, setupActionRuntime } = require("./helpers/route-harness.cjs");
+const { createAuthFromEnv } = require("../../shared/auth/index.cjs");
+const { registerActionExecutor } = require("../../shared/action-execution-factory.cjs");
+const { WORKING_ROOT } = require("../../shared/article-lifecycle-paths.cjs");
 
 function setup(calls) {
   setupActionRuntime({ vaultPath: fs.mkdtempSync(path.join(os.tmpdir(), "lifecycle-routes-")) });
-  const h = createRouteHarness();
+  registerActionExecutor("approval-state-machine.transition", () => null);
+  const h = createRouteHarness({ auth: createAuthFromEnv({ AUTH_MODE: "local" }) });
   const service = {
+    resolveLifecycleDraft(_id, filePath) { return filePath; },
     validateDraft(filePath) { calls.validate.push(filePath); return { valid: true }; },
     promoteDraft(filePath, confirmed) { calls.promote.push([filePath, confirmed]); return { precleanedPath: filePath, message: "promoted" }; },
     archiveDraft(filePath, confirmed) { calls.archive.push([filePath, confirmed]); return { archivePath: "知识库/raw/archive/x", removed: true }; },
+    getStatusCandidate(id) {
+      return { sourcePath: `${WORKING_ROOT}/${id === "nested" ? "sub/" : ""}candidate.md`, title: "标题", product: "产品", version: "1.0" };
+    },
   };
   lifecycleRoutes.register(h.registerRoute, {
     articleWorkflowService: service,
-    approvalStateMachine: { transition: (articleId, operation) => { calls.publish.push([articleId, operation]); return { status: "snapshot" }; } },
+    approvalStateMachine: { transition: (...args) => { calls.publish.push(args); return { status: "snapshot" }; } },
     lifecycleReconciler: { retireArticle: (input) => { calls.retire.push(input); return { done: true, basename: input.basename }; } },
     logger: { info() {}, warn() {}, error() {} },
   });
@@ -63,10 +71,13 @@ test("publish 委托审批状态机 transition（单驱动）；retire 委托退
   const publishUrl = "/api/articles/lifecycle/a1/publish";
   const r1 = await h.call("POST /api/articles/lifecycle/:articleId/publish", publishUrl, { articleId: "a1", confirmed: true });
   assert.equal(r1.statusCode, 200, JSON.stringify(r1.body));
-  assert.deepEqual(calls.publish[0], ["a1", "publish"], "publish 单驱动＝审批机 transition");
+  assert.deepEqual(calls.publish[0], ["a1", "publish", { sourcePath: `${WORKING_ROOT}/candidate.md`, title: "标题", product: "产品", version: "1.0" }]);
 
   const retireUrl = "/api/articles/lifecycle/a1/retire";
   const r2 = await h.call("POST /api/articles/lifecycle/:articleId/retire", retireUrl, { articleId: "a1", confirmed: true });
   assert.equal(r2.statusCode, 200, JSON.stringify(r2.body));
-  assert.equal(calls.retire[0].basename, "a1.md");
+  assert.equal(calls.retire[0].basename, "candidate.md");
+  const nested = await h.call("POST /api/articles/lifecycle/:articleId/retire", "/api/articles/lifecycle/nested/retire", { confirmed: true });
+  assert.equal(nested.statusCode, 400);
+  assert.equal(calls.retire.length, 1, "嵌套文章不得退役根目录同名工作副本");
 });

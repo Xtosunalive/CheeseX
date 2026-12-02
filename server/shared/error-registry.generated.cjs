@@ -241,7 +241,7 @@ module.exports = {
         500
       ],
       "sites": [
-        "server/services/article-workflow/article-workflow-service.cjs:739"
+        "server/services/article-workflow/article-workflow-service.cjs:741"
       ]
     },
     "ARTICLE_NOT_FOUND": {
@@ -249,6 +249,7 @@ module.exports = {
         404
       ],
       "sites": [
+        "server/routes/article-lifecycle-routes.cjs:67",
         "server/services/article-workflow/article-association-service.cjs:281",
         "server/services/article-workflow/article-workflow-service.cjs:247",
         "server/services/article-workflow/article-workflow-service.cjs:297",
@@ -436,9 +437,10 @@ module.exports = {
         400
       ],
       "sites": [
+        "server/routes/article-lifecycle-routes.cjs:24",
         "server/services/article-workflow/article-draft-workflow.cjs:197",
         "server/services/article-workflow/article-workflow-service.cjs:293",
-        "server/services/article-workflow/article-workflow-service.cjs:694"
+        "server/services/article-workflow/article-workflow-service.cjs:698"
       ]
     },
     "CONFLICT_NOT_FOUND": {
@@ -550,7 +552,8 @@ module.exports = {
     "DRAFT_PATH_ESCAPE": {
       "statuses": [],
       "sites": [
-        "server/services/article-workflow/article-draft-workflow.cjs:41"
+        "server/services/article-workflow/article-draft-workflow.cjs:41",
+        "server/services/article-workflow/article-draft-workflow.cjs:247"
       ]
     },
     "DUPLICATE_ARTICLE_ID": {
@@ -1054,13 +1057,14 @@ module.exports = {
     "INVALID_DRAFT_PATH": {
       "statuses": [],
       "sites": [
-        "server/services/article-workflow/article-draft-workflow.cjs:38"
+        "server/services/article-workflow/article-draft-workflow.cjs:38",
+        "server/services/article-workflow/article-draft-workflow.cjs:253"
       ]
     },
     "INVALID_FILE_NAME": {
       "statuses": [],
       "sites": [
-        "server/services/article-workflow/article-workflow-service.cjs:751"
+        "server/services/article-workflow/article-workflow-service.cjs:753"
       ]
     },
     "INVALID_ONTOLOGY": {
@@ -1338,8 +1342,8 @@ module.exports = {
       "statuses": [],
       "sites": [
         "server/services/article-workflow/article-draft-workflow.cjs:31",
-        "server/services/article-workflow/article-workflow-service.cjs:707",
-        "server/services/article-workflow/article-workflow-service.cjs:848"
+        "server/services/article-workflow/article-workflow-service.cjs:709",
+        "server/services/article-workflow/article-workflow-service.cjs:850"
       ]
     },
     "PERSISTENT_ISSUE_REQUIRED": {
@@ -2040,7 +2044,8 @@ module.exports = {
         409
       ],
       "sites": [
-        "server/services/article-workflow/article-draft-workflow.cjs:80"
+        "server/services/article-workflow/article-draft-workflow.cjs:80",
+        "server/services/article-workflow/article-draft-workflow.cjs:237"
       ]
     },
     "SOURCE_ARCHIVE_MISSING": {
@@ -2173,7 +2178,7 @@ module.exports = {
         415
       ],
       "sites": [
-        "server/services/article-workflow/article-workflow-service.cjs:753"
+        "server/services/article-workflow/article-workflow-service.cjs:755"
       ]
     },
     "UNSUPPORTED_RELATION_TYPE": {
@@ -2198,7 +2203,7 @@ module.exports = {
         413
       ],
       "sites": [
-        "server/services/article-workflow/article-workflow-service.cjs:760"
+        "server/services/article-workflow/article-workflow-service.cjs:762"
       ]
     },
     "VALIDATION_ERROR": {
@@ -2210,6 +2215,7 @@ module.exports = {
       "sites": [
         "server/main.cjs:438",
         "server/routes/article-association-routes.cjs:38",
+        "server/routes/article-lifecycle-routes.cjs:69",
         "server/routes/enums-routes.cjs:114",
         "server/routes/enums-routes.cjs:127",
         "server/routes/kg-routes.cjs:439",
@@ -2239,11 +2245,11 @@ module.exports = {
         "server/services/article-workflow/article-workflow-service.cjs:410",
         "server/services/article-workflow/article-workflow-service.cjs:416",
         "server/services/article-workflow/article-workflow-service.cjs:420",
-        "server/services/article-workflow/article-workflow-service.cjs:749",
-        "server/services/article-workflow/article-workflow-service.cjs:758",
-        "server/services/article-workflow/article-workflow-service.cjs:761",
-        "server/services/article-workflow/article-workflow-service.cjs:857",
-        "server/services/article-workflow/article-workflow-service.cjs:857",
+        "server/services/article-workflow/article-workflow-service.cjs:751",
+        "server/services/article-workflow/article-workflow-service.cjs:760",
+        "server/services/article-workflow/article-workflow-service.cjs:763",
+        "server/services/article-workflow/article-workflow-service.cjs:859",
+        "server/services/article-workflow/article-workflow-service.cjs:859",
         "server/services/entity-compliance/entity-relation-patch-service.cjs:90",
         "server/services/entity-compliance/entity-relation-patch-service.cjs:93",
         "server/services/entity-compliance/entity-relation-patch-service.cjs:95",

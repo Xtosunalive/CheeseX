@@ -537,7 +537,7 @@ require("./routes/approval-state-machine-routes.cjs").register(registerRoute, { 
 // 经 inContract 翻转与契约对齐。
 require("./routes/article-lifecycle-routes.cjs").register(registerRoute, {
   articleWorkflowService,
-  approvalTransitionExecutor: (articleId) => approvalStateMachine.transition(articleId, "publish"),
+  approvalStateMachine, // 发布端点先做动作可用性核查（与审批转移同一角色/风险口径），再委托状态机并带入文章身份
   lifecycleReconciler: articleLifecycleReconciler,
   logger,
 });

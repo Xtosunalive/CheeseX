@@ -190,6 +190,10 @@ test("HTTP 真进程：正式文件外部改动后状态与变更摘要经公开
     definitions.action_types["articles.status"] = shippingOntology.action_types["articles.status"];
     definitions.action_types["individuals.config"] = shippingOntology.action_types["individuals.config"];
     definitions.action_types["individuals.create"] = shippingOntology.action_types["individuals.create"];
+    // 生命周期四端点随发布口径对齐并入（源自 task/wp-185-finish）：夹具本体须含其动作声明，端点才在测试服务里可用
+    for (const action of ["promote", "publish", "archive", "retire"]) {
+      definitions.action_types[`articles.lifecycle.${action}`] = shippingOntology.action_types[`articles.lifecycle.${action}`];
+    }
     for (const [actionId, action] of Object.entries(definitions.action_types)) {
       if (!Array.isArray(action.impact)) action.impact = [];
       if (!action.display_name && shippingOntology.action_types[actionId]?.display_name) action.display_name = shippingOntology.action_types[actionId].display_name;
@@ -276,6 +280,27 @@ test("HTTP 真进程：正式文件外部改动后状态与变更摘要经公开
     assert.equal(missing.status, 200, JSON.stringify(missing.body));
     assert.equal(missing.body.data.stage, "no_draft");
     assert.equal(missing.body.data.next_actions[0].action, "upload_draft");
+    // 生命周期 archive 端点（Master 2026-11-17 裁「archive 独立端点」＋confirmed 闸；源自 task/wp-185-finish）：
+    // 缺确认 400；路径文章标识与草稿不一致 400 且草稿原样；正常归档后草稿移除、归档字节与原文一致；
+    // 归档后再改草稿→归档字节与当前草稿不一致 409 且保留当前草稿
+    {
+      const archiveDraftPath = "知识库/raw/drafts/独立归档.md";
+      const archiveSource = "---\narticle_id: archive-fixture\n---\n待归档原文\n";
+      write(vaultPath, archiveDraftPath, archiveSource);
+      const archivePath = "/api/articles/lifecycle/archive-fixture/archive";
+      assert.equal((await request("POST", archivePath, { draftPath: archiveDraftPath, confirmed: false })).status, 400);
+      assert.equal((await request("POST", "/api/articles/lifecycle/other/archive", { draftPath: archiveDraftPath, confirmed: true })).status, 400);
+      assert.equal(fs.readFileSync(path.join(vaultPath, archiveDraftPath), "utf8"), archiveSource);
+      const archived = await request("POST", archivePath, { draftPath: archiveDraftPath, confirmed: true });
+      assert.equal(archived.status, 200, JSON.stringify(archived.body));
+      assert.equal(fs.existsSync(path.join(vaultPath, archiveDraftPath)), false);
+      assert.equal(fs.readFileSync(path.join(vaultPath, archived.body.data.archivePath), "utf8"), archiveSource);
+      const editedDraft = `---\narticle_id: archive-fixture\nsource_file: ${archived.body.data.archivePath}\n---\n新编辑的工作稿\n`;
+      write(vaultPath, archiveDraftPath, editedDraft);
+      assert.equal((await request("POST", archivePath, { draftPath: archiveDraftPath, confirmed: true })).status, 409);
+      assert.equal(fs.readFileSync(path.join(vaultPath, archiveDraftPath), "utf8"), editedDraft);
+      fs.rmSync(path.join(vaultPath, archiveDraftPath)); // 清场：不让本块遗留草稿混入后续链路断言
+    }
     const standardized = await request("POST", `/api/articles/precleaned/${id}/standardization`, { confirmed: true });
     assert.equal(standardized.status, 200, JSON.stringify(standardized.body).slice(0, 500));
     // WP-169（SPEC-095 §3.1 首批）：预置候选无草稿快照→保守口径（有值=human/无值=not-extracted），三态闭合
@@ -371,6 +396,8 @@ test("HTTP 真进程：正式文件外部改动后状态与变更摘要经公开
     const transition = (operation, input = {}) => request("POST", `/api/approval/${id}/transition`, {
       operation, input: { sourcePath, contentHash, title: "测试候选文章", ...input },
     });
+    // 生命周期发布端点与审批转移同源（源自 task/wp-185-finish）：confirmed 闸＋动作可用性核查＋带入文章身份
+    const lifecyclePublish = (confirmed) => request("POST", `/api/articles/lifecycle/${id}/publish`, { confirmed });
     const fieldsPath = path.join(serverEnv.THESCHEMA_DIR, "fields.yaml");
     const fields = yaml.parse(fs.readFileSync(fieldsPath, "utf8"));
     // WP-195 v2 类属主：新增属性挂文章类 properties（无 scope/label 字段——属主类即作用域，display 即绑定名）
@@ -446,6 +473,7 @@ test("HTTP 真进程：正式文件外部改动后状态与变更摘要经公开
     const writeWithoutSignoff = await transition("publish");
     assert.equal(writeWithoutSignoff.status, 403, JSON.stringify(writeWithoutSignoff.body));
     assert.equal(writeWithoutSignoff.body.error_code, "ACTION_APPROVAL_REQUIRED");
+    assert.equal((await lifecyclePublish(true)).body.error_code, "ACTION_APPROVAL_REQUIRED", "生命周期发布入口不得绕过审批转移的风险口径");
     delete definitions.action_types["approval.transition"].risk_id;
     delete definitions.risk_types["test-signoff"];
     definitions.node_types.KnowledgeArticle.data_properties.review_note = { required: true };
@@ -465,7 +493,9 @@ test("HTTP 真进程：正式文件外部改动后状态与变更摘要经公开
     const readyToPublish = await request("GET", statusPath);
     assert.equal(readyToPublish.status, 200, JSON.stringify(readyToPublish.body));
     assert.equal(readyToPublish.body.data.next_actions.find((entry) => entry.action === "publish")?.allowed, true);
-    const published = await transition("publish");
+    // 经生命周期发布入口发布：confirmed:false 只带字段不算确认（400），confirmed:true 才执行
+    assert.equal((await lifecyclePublish(false)).status, 400, "生命周期发布缺显式确认必须拒绝");
+    const published = await lifecyclePublish(true);
     assert.equal(published.status, 200, JSON.stringify(published.body));
     const formalDir = path.join(vaultPath, "知识库/wiki/articles/ops");
     const formal = path.join(formalDir, fs.readdirSync(formalDir).find((name) => name.endsWith(".md")));
