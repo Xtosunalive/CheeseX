@@ -1618,7 +1618,7 @@ action_types:
     class_id: KnowledgeArticle
     http_route: "POST /api/articles/lifecycle/{articleId}/publish"
     executor: articles.lifecycle.publish
-    required_roles: [ review ]
+    required_roles: [ publish ]
     impact:
       - { class_id: KnowledgeArticle, operation: modify, fields: [lifecycle_status, release_id], description: 发布文章到正式版本 }
     preconditions: []
